@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OBD-97: auto-backup rules for Android <= 11 (`android:fullBackupContent`). Everything is backed up
+  EXCEPT the van tracker's read-only widget token and its cached status — see van/di/VanModule.kt for
+  the DataStore names (`preferencesDataStoreFile(name)` => datastore/<name>.preferences_pb).
+-->
+<full-backup-content>
+    <exclude domain="file" path="datastore/van_token.preferences_pb" />
+    <exclude domain="file" path="datastore/van_status_cache.preferences_pb" />
+    <exclude domain="file" path="van_widget_map/" />
+</full-backup-content>

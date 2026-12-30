@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OBD-45: `android:label` is `${appLabel}`, a manifest placeholder set in app/build.gradle.kts
+  defaultConfig — value is always the literal text `@string/app_name` unless `-Pchannel=dev` is
+  passed, in which case it's `@string/app_name_dev` ("OBD Gauge Dev"). Placeholder substitution
+  happens before AAPT resolves the resource reference, so the merged manifest is byte-identical
+  to the pre-OBD-45 hardcoded `@string/app_name` when the property is absent.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      OBD-24: permissions the `connectedDevice`-typed foreground service needs.
+      - FOREGROUND_SERVICE / FOREGROUND_SERVICE_CONNECTED_DEVICE: required to start any
+        foreground service of this type on API 34+ (targetSdk 36 here, so this is enforced).
+      - BLUETOOTH_CONNECT / CHANGE_NETWORK_STATE: round-1 review (the OBD-24 review,
+        B1 BLOCKER) — this manifest previously claimed the `connectedDevice` FGS-type check was a
+        DECLARED-permission check (i.e. satisfied by the `<uses-permission>` line alone). It is
+        not: `ForegroundServiceTypePolicy`'s CONNECTED_DEVICE set is enforced at
+        `startForeground()` call time via `checkPermission` — a GRANTED check. BLUETOOTH_CONNECT
+        is a runtime/dangerous permission, never auto-granted at install, and nothing in this app
+        requests it before OBD-25 wires real BLE — so a fresh install (demo flavor included, since
+        the check runs regardless of whether the app ever actually uses Bluetooth) would crash in
+        `ObdConnectionService.onCreate()` before first paint. CHANGE_NETWORK_STATE is also in the
+        CONNECTED_DEVICE set's allowed-permissions list, but unlike BLUETOOTH_CONNECT it's a
+        NORMAL permission — the OS grants it automatically at install, no runtime prompt needed —
+        so declaring it here is what actually makes the typed `startForeground()` call succeed
+        immediately after a fresh install, before the user has granted anything. BLUETOOTH_CONNECT
+        stays declared too (it's the honest, permanent statement of what this app does once OBD-25
+        lands; :core:ble's own debug-only manifest also declares it for OBD-19's console). See
+        `ObdConnectionService.startForegroundDegrading` for the belt-and-braces runtime fallback
+        in case some other combination of OS/permission state still rejects the typed call.
+      - WAKE_LOCK: B3 MAJOR — a foreground service alone exempts the process from Doze/App
+        Standby *bucketing* (deferred jobs, batched network access), but does NOT keep the CPU
+        awake through a SoC suspend; see `ObdConnectionService`'s corrected Doze KDoc.
+        `PARTIAL_WAKE_LOCK` is a normal permission (no runtime prompt).
+      - POST_NOTIFICATIONS: API 33+ runtime permission required to actually show the
+        service's persistent notification; without a grant the service still runs (polling is
+        unaffected) but the notification silently doesn't post. B6: requested by `MainActivity` on
+        first launch — see its KDoc.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      OBD-61: GPS speed for the auto-calibrated Speed tile. ACCESS_FINE_LOCATION is a runtime
+      (dangerous) permission requested by MainActivity; a denial leaves the feature dormant
+      (correction factor 1.0, tile shows raw ECU speed) rather than affecting anything else. The
+      `demo` flavor declares it too (single merged manifest) but binds no SpeedSource, so it never
+      requests updates. Foreground-only use — no background-location permission is declared.
+
+      `tools:remove="android:maxSdkVersion"`: a BLE dependency declares ACCESS_FINE_LOCATION with
+      `maxSdkVersion="30"` (the legacy pre-Android-12 "BT scan needs location" rule). Without this
+      the merger keeps that cap, which would silently disable the GPS permission — and therefore
+      the whole speed-correction feature — on Android 12+ (every phone this ships to). Stripping the
+      cap makes FINE_LOCATION requestable on all API levels the app runs on.
+    -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        tools:remove="android:maxSdkVersion" />
+
+    <!--
+      OBD-97: the app's first network permission (a normal permission — no runtime prompt). Used ONLY by
+      the `van/` package (HttpUrlVanApi) to GET the configured VAN_STATUS_URL; nothing in :core:* or the
+      OBD link touches the network. The `demo` flavor declares it too (single merged manifest) but its
+      FakeVanStatusRepository never opens a socket.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      OBD-98: the van widget's "place name -> Maps" tap picks `geo:` vs the https fallback at render time
+      (Glance can't catch ActivityNotFoundException), which needs package visibility for `geo:` handlers.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+    </queries>
+
+    <!--
+      OBD-97: `allowBackup` stays true (user settings, maintenance DB should restore), but the van
+      widget token and its status cache must never leave the device: `fullBackupContent` (API <= 30)
+      and `dataExtractionRules` (API 31+, covering cloud backup AND device-to-device transfer) exclude
+      exactly those two DataStore files. Names must match van/di/VanModule.kt.
+    -->
+    <application
+        android:name=".ObdGaugeApplication"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:label="${appLabel}"
+        android:theme="@style/Theme.ObdGauge"
+        android:supportsRtl="true">
+
+        <!--
+          OBD-100: Maps SDK key, injected from local.properties MAPS_API_KEY via the `mapsApiKey` manifest
+          placeholder (app/build.gradle.kts). Empty when no key is set — the Van map then falls back to a
+          placeholder (VanGoogleMap.canShowGoogleMap) and nothing crashes. Never commit a key.
+        -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${mapsApiKey}" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@style/Theme.ObdGauge">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          OBD-24: `exported="false"` — nothing outside this app ever needs to start/bind it,
+          `MainActivity` is the only caller (see MainActivity.kt). `foregroundServiceType=
+          "connectedDevice"` per the AC; the actual type constant is applied in code via
+          `ServiceCompat.startForeground` (see ObdConnectionService's KDoc) — this attribute is
+          what the manifest merger + Play/OS static checks read, and what makes the
+          `BLUETOOTH_CONNECT` declaration above load-bearing rather than dead weight.
+        -->
+        <service
+            android:name=".service.ObdConnectionService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!--
+          OBD-70: exposes the recorder's `logs/` folder (see recording/LogsDir.kt) so the
+          Recordings screen's Share action can hand a CSV to another app (email, Drive,
+          Bluetooth, whatever the device has) without granting it broader file access.
+          `exported="false"` + `grantUriPermissions="true"`: nothing outside this app can query
+          this provider directly, but a `FLAG_GRANT_READ_URI_PERMISSION` intent (RecordingShare.kt)
+          can still hand one specific uri to whichever app the user picks from the chooser.
+          Authority is `${applicationId}.fileprovider` — the built-in AGP placeholder, so it
+          resolves correctly across the `demo`/`prod` flavors and the `-Pchannel=dev`
+          `applicationIdSuffix` (OBD-45) without any manifestPlaceholders wiring of its own.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!--
+          OBD-98: the Van home-screen widget (Glance). Exported because the launcher binds to it via
+          APPWIDGET_UPDATE. Its refresh runs in WorkManager (van/widget/VanRefreshScheduler), never in
+          ObdConnectionService. WorkManager's own startup initializer and SystemJobService merge in from the library.
+        -->
+        <activity
+            android:name=".van.widget.VanWidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.ObdGauge">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".van.widget.VanWidgetReceiver"
+            android:exported="true"
+            android:label="@string/van_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/van_widget_info" />
+        </receiver>
+
+    </application>
+
+</manifest>

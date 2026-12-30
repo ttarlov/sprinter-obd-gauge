@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sprinter OBD Gauge</string>
+    <!-- OBD-45: dev-channel launcher label (`-Pchannel=dev`), see app/build.gradle.kts and
+         AndroidManifest.xml's `${appLabel}` placeholder. Visibly distinct so a dev-channel
+         sideload never gets mistaken for the main-channel build on the home screen. -->
+    <string name="app_name_dev">OBD Gauge Dev</string>
+    <!-- OBD-98: home-screen widget picker label + description. -->
+    <string name="van_widget_label">Van status</string>
+    <string name="van_widget_description">Battery charge, starter battery and fridge, with how recently the tracker checked in.</string>
+</resources>

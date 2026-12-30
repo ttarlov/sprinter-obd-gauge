@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OBD-98: Van widget provider. 110x40dp = 2x1 cells, 250x110dp = 4x2 (Android's 70n-30 cell sizing);
+  resizable between them. OBD-101: configure activity runs on placement and (reconfigurable) from the launcher. updatePeriodMillis=0: the system never wakes it — WorkManager does (15 min).
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="40dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:configure="com.revel.obdgauge.app.van.widget.VanWidgetConfigActivity"
+    android:widgetFeatures="reconfigurable"
+    android:widgetCategory="home_screen"
+    android:description="@string/van_widget_description"
+    android:initialLayout="@layout/glance_default_loading_layout" />
